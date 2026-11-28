@@ -1,0 +1,92 @@
+import numpy as np
+
+# parameters (using example satellite from AI)
+ve = 3100                  #fuel exit velocity in m/s
+mi = 3000                   #kg
+massburn = 0.16             #kg/s rate at which mass is burnt
+mu = 3.986004418e14         #GM in m^3 / s^2
+
+delta_t = 1                 #time step in seconds
+tolerance = 10              #with x meters
+initialRadius = 6671000     #initial circular orbit radius in m
+finalRadius = 7000000       #destination circular orbit radius in m
+initialVelocity = np.sqrt(mu / initialRadius)      #initial velocity in m/s
+
+
+def iterative_calculator(ri, vi, mi, a, m, ecc, delta_t):
+    apogee = a * (1 + ecc)      #calculates current apogee
+    perigee = a * (1 - ecc)     #calculates current perigee
+    if apogee < finalRadius:
+        delta_v = ve * np.log(mi / (mi - massburn * delta_t))       #if spacecraft is below turns on for time interval, otherwise coasts (below if apogee distance < finalRadius)
+        mi = mi - massburn * delta_t            #updates mass
+        a = (2/ri - ((vi + delta_v) ** 2)/mu) ** -1         #semi-major axis of new ellipse
+        ecc = 1- ri/a      #eccentricity
+        m = 1       #counter for mean anomaly
+    elif round(ri / tolerance) == round(finalRadius / tolerance) and perigee < finalRadius:  #activates when within .001% distance of apogee in order to increase perigee
+        delta_v = ve * np.log(mi / (mi - massburn * delta_t))       #if spacecraft is below turns on for time interval, otherwise coasts (below if apogee distance < finalRadius)
+        mi = mi - massburn * delta_t            #updates mass
+        a = (2/ri - ((vi + delta_v) ** 2)/mu) ** -1         #semi-major axis of new ellipse
+        ecc = 1- ri/a      #eccentricity
+        m = 1       #counter for mean anomaly
+        print(1)
+    else:
+        delta_v = 0
+        m += 1
+        
+
+    M = np.sqrt(mu / a**3) * m * delta_t    #mean anomaly
+
+    # solves for E which is an IVP
+    Ei = M
+    change = 10
+    while abs(change) >= 1e-6:          #finds E (eccentric anomaly)
+        change = (Ei - ecc*np.sin(Ei) - M) / (1 - ecc * np.cos(Ei))
+        Ef = Ei - change
+        Ei = Ef
+
+    costheta = (np.cos(Ef) - ecc) / (1 - ecc * np.cos(Ef))      #finds cos(theta) where theta = true anomaly
+    theta = np.arccos(costheta) * 180 / np.pi                   #finds angle
+    rf = a * (1 - ecc**2) / (1 + ecc * costheta)                #finds radius after the time step where travels across "new ellipse"
+    vf = np.sqrt(mu * (2 / rf - 1 / a))                         #finds velocity after time step at that radius (because velocity slows after travelling across ellipse)
+
+    return float(rf), float(vf), float(mi), float(a), m, ecc  #outputs rf, vf, and mi to iterate upon, a for conditioning
+
+# sets up the while loop to have variables to call
+x = [initialRadius, initialVelocity, mi, initialRadius,0,0]
+
+listTime = [0]
+listRadius = [initialRadius]
+listRealRadius = [initialRadius]
+listVelocity = [initialVelocity]
+listMass = [mi]
+listAngles = [0]
+listRealAngles = [0]
+
+
+while True:
+    #basic iteration
+    x = iterative_calculator(x[0],x[1],x[2],x[3],x[4],x[5],delta_t)
+    radius = x[0]
+    velocity = x[1]
+    mass = x[2]
+    a = x[3]
+    m = x[4]
+    ecc = x[5]
+
+    if np.isnan(radius):    #stops loop if mass all burnt
+        break
+    if abs(radius - finalRadius) < tolerance and 2*a*ecc < tolerance:    #tolerances, 2*a*ecc change in apogee and perigee
+        break
+    
+    #updates data lists
+    listTime.append(delta_t + listTime[-1])
+    listRadius.append(radius)
+    listVelocity.append(velocity)
+    listMass.append(mass)
+    
+#writes out data
+print(f"Time array: {listTime}")
+print(f"Radii: {listRadius}")
+#print(f"Velocity: {listVelocity}")
+print(f"Mass: {listMass}")
+
